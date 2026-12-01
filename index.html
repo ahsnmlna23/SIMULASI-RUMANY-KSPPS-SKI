@@ -461,7 +461,7 @@ textarea.copybox{width:100%; min-height:220px; border:1px solid var(--line); bor
     <div class="tiles" id="tiles"></div>
     <div class="chart-box" id="chartBox">
       <div class="chart-head">
-        <div class="legend"><span><i style="background:color-mix(in srgb, var(--c-saldo) 35%, transparent);border:1px solid var(--c-saldo)"></i>Saldo kas Rumany</span><span><i style="background:color-mix(in srgb, var(--bad) 35%, transparent);border:1px solid var(--bad)"></i>Saldo minus = DITOLAK</span></div>
+        <div class="legend"><span><i style="background:color-mix(in srgb, var(--c-saldo) 35%, transparent);border:1px solid var(--c-saldo)"></i>Saldo kas Rumany</span><span><i style="background:color-mix(in srgb, var(--bad) 35%, transparent);border:1px solid var(--bad)"></i>Saldo minus = DITOLAK</span><span><i style="height:0;border-top:2px dashed var(--warn)"></i>Cadangan min. 10% RAB</span></div>
         <span id="chartNote"></span>
       </div>
       <svg class="chart" id="chart" role="img" aria-label="Grafik saldo kas Rumany per bulan"></svg>
@@ -486,8 +486,9 @@ textarea.copybox{width:100%; min-height:220px; border:1px solid var(--line); bor
 <script>
 /* ===== Batas program (pagar Credit Risk) =====
    Pagar 1: margin dasar 3–8% per tahun flat. Pagar 2: saldo kas Rumany tidak boleh minus di bulan mana pun → DITOLAK.
+   Pagar 3: saldo setelah pelunasan (bulan ke-24) minimal 10% dari nilai RAB (= harga rumah) sebagai dana cadangan bila cicilan klien terlambat → DITOLAK.
    DP minimal 25%, tenor maksimal 15 tahun (company profile Rumany). */
-const BATAS = { dpMin:.25, dpMinManual:.15, dpMax:.90, mMin:.03, mMax:.08, tMin:3, tMax:15 };
+const BATAS = { dpMin:.25, dpMinManual:.15, dpMax:.90, mMin:.03, mMax:.08, tMin:3, tMax:15, cadangan:.10 };
 const PROGRAMS = {
   dasar:  { id:'dasar', nama:'Skema Dasar', margin:.08, dp:.25, tenor:15, chip:'<span class="chip ok">Ditawarkan pertama</span>',
             desc:'Skema yang wajib ditawarkan pertama ke setiap calon pembeli: DP 25%, margin 8% per tahun flat, tenor sampai 15 tahun.' },
@@ -526,15 +527,19 @@ function simulate(p, ov){
   }
   const totRet = rows.reduce((a, r) => a + r.ret, 0);
   const pass1 = q.m >= BATAS.mMin - 1e-9 && q.m <= BATAS.mMax + 1e-9, passS = minS >= -0.5;
+  const sN = rows[N].saldo, cad = BATAS.cadangan * H, passC = sN >= cad - 0.5;
   return { q, n, N, H, DPk, P, TP, margin, c1, c2, n2, m1e, mB, m1max, marg1, marg2, DPd, S, bh, totDev, rows, avail,
-    ratio:avail / S, end:s, minS, minB, firstNeg, negMonths, totRet, pass1, passS, ok:pass1 && passS };
+    ratio:avail / S, end:s, minS, minB, firstNeg, negMonths, totRet, sN, cad, pass1, passS, passC, ok:pass1 && passS && passC };
+}
+/* >= 0 berarti lolos pagar 2 (saldo tidak minus) dan pagar 3 (cadangan bulan ke-24) */
+function slack(c){ return Math.min(c.minS, c.sN - c.cad);
 }
 function solve(f, lo, hi){ if (f(hi) < 0) return null; if (f(lo) >= 0) return lo;
   for (let i = 0; i < 70; i++){ const mid = (lo + hi) / 2; if (f(mid) >= 0) hi = mid; else lo = mid; } return hi; }
 /* margin 24 bulan pertama terkecil (dibulatkan ke atas 0,25%) agar saldo tidak pernah minus; minimal sama dengan margin dasar */
 function autoM1(p){
   const mx = p.m * p.T * 12 / p.N;
-  const v = solve(x => simulate(p, { m1:x }).minS, 0, mx);
+  const v = solve(x => slack(simulate(p, { m1:x })), 0, mx);
   if (v == null) return null;
   return Math.min(mx, Math.max(p.m, Math.ceil(v * 400 - 1e-9) / 400));
 }
@@ -627,7 +632,7 @@ function renderControls(c){
   $('sbA').style.width = a + '%'; $('sbB').style.width = (100 - a) + '%';
   $('sLeg').innerHTML = `<span><i style="background:var(--brand)"></i>${N} bln: ${rpS(c.marg1)}</span><span><i style="background:var(--cyan)"></i>Setelahnya: ${rpS(c.marg2)}</span>`;
   let msg = '';
-  if (c.autoFail) msg = `Tidak ada pembagian margin yang membuat saldo tidak minus dengan asumsi sekarang. Dipakai batas maksimal ${pc(c.mx)} / 0%.`;
+  if (c.autoFail) msg = `Tidak ada pembagian margin yang lolos pagar saldo dan dana cadangan dengan asumsi sekarang. Dipakai batas maksimal ${pc(c.mx)} / 0%.`;
   else if (c.clipped) msg = `Margin ${N} bulan pertama maksimal ${pc(c.mx)} per tahun agar margin setelahnya tidak minus. Simulasi memakai ${pc(c.mx)}.`;
   $('splitMsg').hidden = !msg; $('splitMsg').textContent = msg;
   $('splitNote').innerHTML = `${pc(c.m1e)} × ${fmtDec(N / 12)} th + ${pc(Math.max(0, c.mB))} × ${fmtDec(c.n2 / 12)} th = ${pc(c.p.m)} × ${c.p.T} th. ${auto ? 'Otomatis memakai margin terkecil (kelipatan 0,25%) yang lolos analisa Credit Risk.' : 'Isi salah satu, yang lain menyesuaikan.'}`;
@@ -637,10 +642,14 @@ function renderControls(c){
 /* ===== Render: kartu penawaran ===== */
 const progLabel = c => { const P = PROGRAMS[S.prog]; return Math.abs(c.p.m - P.margin) > 1e-9 ? `${P.nama} (margin disesuaikan ${pc(c.p.m)})` : P.nama; };
 /* cicilan 24 bulan pertama terkecil agar saldo tidak pernah minus */
-function minC1(c){ return solve(x => simulate({ ...c.p, m1:c.m1 }, { c1:x }).minS, 0, c.H); }
+function minC1(c){ return solve(x => slack(simulate({ ...c.p, m1:c.m1 }, { c1:x })), 0, c.H); }
 function rejReason(c){
   const r = [];
-  if (!c.passS) r.push(S.client ? `cicilan ${c.N} bulan pertama minimal ${rp(minC1(c))} agar memenuhi syarat program` : `saldo kas Rumany minus mulai bulan ke-${c.firstNeg} (terendah ${rpS(c.minS)} di bulan ke-${c.minB})`);
+  if (S.client){ if (!c.passS || !c.passC) r.push(`cicilan ${c.N} bulan pertama minimal ${rp(minC1(c))} agar memenuhi syarat program`); }
+  else {
+    if (!c.passS) r.push(`saldo kas Rumany minus mulai bulan ke-${c.firstNeg} (terendah ${rpS(c.minS)} di bulan ke-${c.minB})`);
+    if (!c.passC) r.push(`dana cadangan setelah pelunasan bulan ke-${c.N} hanya ${rpS(c.sN)}, minimal 10% RAB = ${rpS(c.cad)}`);
+  }
   if (!c.pass1) r.push(`margin ${pc(c.p.m)} di luar 3–8%`);
   return r;
 }
@@ -747,7 +756,7 @@ function renderFit(c){
   for (const T of [15, 10, 5]){
     const x = build({ dp:dpPct, tenor:T }), fits = x.c1 <= budget + 0.5;
     let chip, note, good = false;
-    if (!x.ok){ chip = '<span class="chip bad">Ditolak analisa</span>'; note = S.client ? `Cicilan ${x.N} bulan pertama minimal ${rp(minC1(x))}.` : `Saldo kas Rumany minus di bulan ke-${x.firstNeg}.`; }
+    if (!x.ok){ chip = '<span class="chip bad">Ditolak analisa</span>'; note = S.client ? `Cicilan ${x.N} bulan pertama minimal ${rp(minC1(x))}.` : !x.passS ? `Saldo kas Rumany minus di bulan ke-${x.firstNeg}.` : `Dana cadangan bulan ke-${x.N} hanya ${rpS(x.sN)}, minimal ${rpS(x.cad)}.`; }
     else if (fits){ chip = '<span class="chip ok">Cocok</span>'; note = `Masih ada ruang ${rp(budget - x.c1)}/bln di 24 bulan pertama.`; good = true; }
     else { chip = '<span class="chip warn">Cicilan lewat batas</span>'; note = `Lebih ${rp(x.c1 - budget)}/bln dari batas di 24 bulan pertama.`; }
     cards.push(card({ label:`DP ${pc(dpPct, 1)} · tenor ${T} tahun`, good, chip, note,
@@ -773,13 +782,13 @@ function renderInternal(c){
   $('laDpD').textContent = `DP ke ${pk}`; $('aK').closest('.field').querySelector('label').textContent = `Bagi hasil ke ${pk}`;
   [['aDpD', A.dpD * 100], ['aK', A.k * 100], ['aN', A.N], ['aR', A.r * 100]].forEach(([id, v]) => { if (notFocused($(id))) $(id).value = fmtDec(v); });
   if (notFocused($('aX'))) $('aX').value = A.X ? nf.format(A.X) : '0';
-  $('intSub').textContent = `Rumany membayar ${pihak()} DP ${pc(A.dpD)}, lalu ${pc(A.k)} per bulan dari sisa harga, dan melunasi sisa di bulan ke-${c.N}. Uang DP dan cicilan klien diputar dengan compounding ${pc(A.r)} per bulan sampai sebelum pelunasan (asumsi forecasting sheet MASTER). Saldo kas tidak boleh minus di bulan mana pun.`;
-  $('pagar').innerHTML = [[c.pass1, `Pagar 1: margin dasar ${pc(c.p.m)} per tahun`, 'batas 3–8%'], [c.passS, `Pagar 2: saldo terendah ${rp(c.minS)} (bulan ke-${c.minB})`, 'tidak boleh minus']]
+  $('intSub').textContent = `Rumany membayar ${pihak()} DP ${pc(A.dpD)}, lalu ${pc(A.k)} per bulan dari sisa harga, dan melunasi sisa di bulan ke-${c.N}. Uang DP dan cicilan klien diputar dengan compounding ${pc(A.r)} per bulan sampai sebelum pelunasan (asumsi forecasting sheet MASTER). Saldo kas tidak boleh minus di bulan mana pun, dan setelah pelunasan di bulan ke-${c.N} saldo minimal 10% dari nilai RAB (${rp(c.cad)}) sebagai dana cadangan bila cicilan klien terlambat.`;
+  $('pagar').innerHTML = [[c.pass1, `Pagar 1: margin dasar ${pc(c.p.m)} per tahun`, 'batas 3–8%'], [c.passS, `Pagar 2: saldo terendah ${rp(c.minS)} (bulan ke-${c.minB})`, 'tidak boleh minus'], [c.passC, `Pagar 3: dana cadangan bulan ke-${c.N} ${rp(c.sN)}`, `minimal 10% RAB = ${rp(c.cad)}`]]
     .map(([b, t, s]) => `<div><i class="${b ? 'ok' : 'no'}">${b ? '✓' : '✕'}</i><span>${t} <span class="note">(${s})</span></span><em class="${b ? 'ok' : 'no'}">${b ? 'Lolos' : 'DITOLAK'}</em></div>`).join('');
   const sN = c.rows[c.N].saldo, noR = A.r > 0 ? simulate({ ...c.p, m1:c.m1, r:0 }) : null;
   $('tiles').innerHTML = `
-    <div class="tile ${c.ok ? 'ok' : 'bad'}"><span class="k">Keputusan</span><span class="v">${c.ok ? 'LOLOS' : 'DITOLAK'}</span><span class="s">${c.ok ? 'saldo tidak pernah minus' : `minus mulai bulan ke-${c.firstNeg}, selama ${c.negMonths} bulan`}</span></div>
-    <div class="tile"><span class="k">Dana sebelum pelunasan</span><span class="v">${rpS(c.avail)}</span><span class="s">${pc(c.ratio, 1)} dari pelunasan ${rpS(c.S)}</span></div>
+    <div class="tile ${c.ok ? 'ok' : 'bad'}"><span class="k">Keputusan</span><span class="v">${c.ok ? 'LOLOS' : 'DITOLAK'}</span><span class="s">${c.ok ? 'saldo tidak pernah minus, cadangan cukup' : !c.passS ? `minus mulai bulan ke-${c.firstNeg}, selama ${c.negMonths} bulan` : !c.passC ? `cadangan bulan ke-${c.N} kurang ${rpS(c.cad - c.sN)}` : 'margin di luar pagar'}</span></div>
+    <div class="tile ${c.passC ? 'ok' : 'bad'}"><span class="k">Dana cadangan bulan ke-${c.N}</span><span class="v">${rpS(c.sN)}</span><span class="s">minimal 10% RAB ${rpS(c.cad)} · dana sebelum pelunasan ${rpS(c.avail)}</span></div>
     <div class="tile ${c.minS < -0.5 ? 'bad' : ''}"><span class="k">Saldo terendah</span><span class="v">${rpS(c.minS)}</span><span class="s">bulan ke-${c.minB}${noR ? ` · tanpa compounding ${rpS(noR.minS)}` : ''}</span></div>
     <div class="tile"><span class="k">Selisih kotor</span><span class="v">${rpS(c.TP - c.totDev)}</span><span class="s">piutang ${rpS(c.TP)} − ke ${pk} ${rpS(c.totDev)}, sebelum biaya</span></div>`;
   $('chartNote').textContent = `saldo setelah pelunasan ${rpS(sN)} · saldo akhir ${rpS(c.end)}`;
@@ -792,7 +801,7 @@ function renderInternal(c){
   $('simTtl').textContent = `Simulasi pembagian margin · margin dasar ${pc(c.p.m)}`;
   $('simSub').textContent = am != null ? `Margin ${c.N} bulan pertama minimal agar lolos: ${pc(am)} per tahun (kelipatan 0,25%). Total margin klien tetap ${rp(c.margin)}.` : `Dengan asumsi sekarang, tidak ada pembagian margin yang lolos tanpa dana tambahan.`;
   $('simt').innerHTML = `<thead><tr><th>${c.N} bln pertama</th><th>Setelahnya</th><th>Cicilan ${c.N} bln</th><th>Cicilan setelahnya</th><th>Saldo terendah</th><th>Dana perlu disiapkan</th><th>Status</th><th></th></tr></thead><tbody>` +
-    vals.map(v => { const x = simulate({ ...c.p, m1:v }), need = solve(z => simulate({ ...c.p, m1:v, X:z }).minS, 0, c.H * 4), cur = Math.abs(v - c.m1e) < 1e-6;
+    vals.map(v => { const x = simulate({ ...c.p, m1:v }), need = solve(z => slack(simulate({ ...c.p, m1:v, X:z })), 0, c.H * 4), cur = Math.abs(v - c.m1e) < 1e-6;
       return `<tr class="${cur ? 'cur' : ''}"><td>${pc(v)}/th${Math.abs(v - c.p.m) < 1e-7 ? ' (rata)' : Math.abs(v - (am ?? -1)) < 1e-7 ? ' (minimal lolos)' : ''}</td><td>${pc(Math.max(0, Math.abs(x.mB) < 1e-9 ? 0 : x.mB))}/th</td><td>${rp(x.c1)}</td><td>${rp(x.c2)}</td><td class="${x.minS < -0.5 ? 'neg' : ''}">${rpS(x.minS)}</td><td>${need == null ? '—' : need < 0.5 ? 'Rp 0' : rpS(need)}</td><td><span class="chip ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'Lolos' : 'Ditolak'}</span></td><td>${cur ? 'Dipakai' : `<button class="btn small" type="button" data-sm1="${v}">Pakai</button>`}</td></tr>`; }).join('') + '</tbody>';
   /* pembayaran ke pemilik / developer */
   $('devTtl').textContent = `Pembayaran Rumany ke ${pihak()}`;
@@ -810,7 +819,7 @@ function renderChart(c){
   const W = Math.max(300, Math.round(box.clientWidth - 24)), H = W < 480 ? 220 : 260, m = { l:52, r:16, t:22, b:26 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   const pts = []; c.rows.forEach(r => { if (r.b === c.N) pts.push({ t:r.b, v:c.avail, r }); pts.push({ t:r.b, v:r.saldo, r }); });
-  let lo = Math.min(0, ...pts.map(p => p.v)), hi = Math.max(0, ...pts.map(p => p.v)); const step = niceStep((hi - lo) || 1, 4);
+  let lo = Math.min(0, ...pts.map(p => p.v)), hi = Math.max(0, c.cad, ...pts.map(p => p.v)); const step = niceStep((hi - lo) || 1, 4);
   lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi === lo) hi = lo + step;
   const X = t => m.l + t / c.n * pw, Y = v => m.t + (1 - (v - lo) / (hi - lo)) * ph;
   let g = '';
@@ -824,7 +833,10 @@ function renderChart(c){
     <line x1="${X(c.N)}" x2="${X(c.N)}" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" stroke-dasharray="2 4"/>
     <path d="${line}" fill="none" stroke="var(--c-saldo)" stroke-width="2" stroke-linejoin="round"/>
     <circle cx="${X(c.N)}" cy="${Y(c.avail)}" r="4" fill="var(--c-saldo)" stroke="var(--surface)" stroke-width="2"/>
-    <text class="dl" x="${X(c.N) + 8}" y="${Math.max(m.t + 10, Y(c.avail) + 4)}">Pelunasan bln ${c.N}: ${yLab(c.S)}</text>`;
+    <text class="dl" x="${X(c.N) + 8}" y="${Math.max(m.t + 10, Y(c.avail) + 4)}">Pelunasan bln ${c.N}: ${yLab(c.S)}</text>
+    <line x1="${X(c.N)}" x2="${X(c.n)}" y1="${Y(c.cad)}" y2="${Y(c.cad)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="${X(c.n)}" y="${Y(c.cad) - 6}" text-anchor="end" style="fill:var(--warn);font-weight:700">Cadangan min. 10% RAB: ${yLab(c.cad)}</text>
+    <circle cx="${X(c.N)}" cy="${Y(c.sN)}" r="4.5" fill="var(--${c.passC ? 'ok' : 'bad'})" stroke="var(--surface)" stroke-width="2"/>`;
   if (c.minS < -0.5) g += `<circle cx="${X(c.minB)}" cy="${Y(c.minS)}" r="5" fill="var(--bad)" stroke="var(--surface)" stroke-width="2"/><text class="rj" x="${X(c.minB) + 9}" y="${Y(c.minS) + 4}">DITOLAK: ${yLab(c.minS)}</text>`;
   g += `<g id="hov" visibility="hidden"><line id="hovL" y1="${m.t}" y2="${m.t + ph}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/><circle id="hovA" r="5" fill="var(--c-saldo)" stroke="var(--surface)" stroke-width="2"/></g>
     <rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/>`;
@@ -851,11 +863,11 @@ function render(){
   const c = build(); lastC = c;
   if (S.split === 'auto') S.m1 = c.m1;
   const P = PROGRAMS[S.prog];
-  $('fenceTxt').innerHTML = `<span><b>${P.nama}</b></span><span>DP <b>min. ${S.split === 'manual' ? '15% (atur sendiri)' : '25%'}</b></span><span>Margin dasar <b>3–8%/thn</b> flat</span><span>Tenor <b>maks. 15 tahun</b></span>${S.client ? '<span>Wajib lolos <b>analisa Credit Risk</b></span>' : '<span>Saldo kas minus = <b>DITOLAK</b></span>'}<span><b>Tanpa denda · tanpa sita · tanpa penalti</b></span>`;
+  $('fenceTxt').innerHTML = `<span><b>${P.nama}</b></span><span>DP <b>min. ${S.split === 'manual' ? '15% (atur sendiri)' : '25%'}</b></span><span>Margin dasar <b>3–8%/thn</b> flat</span><span>Tenor <b>maks. 15 tahun</b></span>${S.client ? '<span>Wajib lolos <b>analisa Credit Risk</b></span>' : '<span>Saldo kas minus = <b>DITOLAK</b></span><span>Cadangan bulan ke-24 <b>≥ 10% RAB</b></span>'}<span><b>Tanpa denda · tanpa sita · tanpa penalti</b></span>`;
   $('dock').className = 'dock' + (c.ok ? '' : ' rej') + ($('dock').classList.contains('away') ? ' away' : '');
   $('dock').innerHTML = c.ok
     ? `<span><span class="k">Cicilan ${c.N} bulan pertama</span><span class="v">${rp(c.c1)}</span></span><span class="r">lalu ${rpS(c.c2)}/bln<span>DP ${pc(c.p.dpK, 0)} · ${c.p.T} tahun</span></span>`
-    : `<span><span class="k">Skema ini</span><span class="v">DITOLAK</span></span><span class="r">${S.client ? `Cicilan ${c.N} bln min. ${rpS(minC1(c))}` : `Saldo minus bulan ke-${c.firstNeg}`}<span>ubah DP / tenor / margin</span></span>`;
+    : `<span><span class="k">Skema ini</span><span class="v">DITOLAK</span></span><span class="r">${S.client ? `Cicilan ${c.N} bln min. ${rpS(minC1(c))}` : !c.passS ? `Saldo minus bulan ke-${c.firstNeg}` : `Cadangan bln ${c.N} kurang ${rpS(c.cad - c.sN)}`}<span>ubah DP / tenor / margin</span></span>`;
   renderRail(); renderControls(c); renderTicket(c); renderCompare(c); renderTimeline(c); renderFit(c);
   if (!S.client) renderInternal(c);
   $('copyBox').value = c.ok ? waText(c) : '';
