@@ -170,6 +170,8 @@ input[type="range"]:disabled{opacity:.45; cursor:not-allowed}
 .disclaim{font-size:12px; color:var(--t-muted); padding:0 22px 16px; margin:0}
 .stamp{position:absolute; right:18px; top:56px; z-index:3; background:#fff; color:#C62828; border:4px solid #C62828; border-radius:8px; padding:4px 16px 2px; font-weight:800; font-size:30px; letter-spacing:.06em; line-height:1.1; transform:rotate(-7deg); pointer-events:none; box-shadow:0 6px 18px rgba(0,0,0,.18)}
 .ticket.rej .tk-main > :not(.tk-head), .ticket.rej .tk-stub{opacity:.55}
+.stamp.cond{color:#A15C00; border-color:#A15C00; font-size:24px}
+.rejbox.cond{background:var(--warn-soft); color:var(--warn); border-color:color-mix(in srgb, var(--warn) 40%, transparent)}
 .rejbox{background:var(--bad-soft); color:var(--bad); border:1px solid color-mix(in srgb, var(--bad) 35%, transparent); border-radius:12px; padding:11px 14px; font-weight:600; font-size:13.5px; line-height:1.45}
 .rejbox b{font-weight:800}
 
@@ -235,6 +237,8 @@ tr.neg td{background:var(--bad-soft)}
 .tile.bad{border-color:color-mix(in srgb, var(--bad) 45%, var(--line)); background:var(--bad-soft)}
 .tile.bad .v{color:var(--bad)}
 .tile.ok .v{color:var(--ok)}
+.tile.warn{border-color:color-mix(in srgb, var(--warn) 45%, var(--line)); background:var(--warn-soft)}
+.tile.warn .v{color:var(--warn)}
 .chart-box{margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:12px 12px 6px; position:relative}
 .chart-head{display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; font-size:12.5px; color:var(--muted)}
 .legend{display:flex; gap:16px; flex-wrap:wrap}
@@ -253,9 +257,9 @@ svg.chart text.rj{font-weight:800; fill:var(--bad); font-size:11.5px}
 .pagar{display:flex; flex-direction:column; gap:6px; margin-top:12px}
 .pagar div{display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:10px; align-items:center; font-size:13.5px; padding:8px 12px; border-radius:10px; background:var(--surface-2)}
 .pagar i{font-style:normal; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:800; font-size:12px}
-.pagar i.ok{background:var(--ok)} .pagar i.no{background:var(--bad)}
+.pagar i.ok{background:var(--ok)} .pagar i.no{background:var(--bad)} .pagar i.warn{background:var(--warn)}
 .pagar em{font-style:normal; font-weight:800; white-space:nowrap}
-.pagar em.ok{color:var(--ok)} .pagar em.no{color:var(--bad)}
+.pagar em.ok{color:var(--ok)} .pagar em.no{color:var(--bad)} .pagar em.warn{color:var(--warn)}
 .simt td.cur, .simt tr.cur td{background:var(--brand-soft); font-weight:700}
 .simt .btn{min-height:30px}
 
@@ -275,6 +279,8 @@ textarea.copybox{width:100%; min-height:220px; border:1px solid var(--line); bor
     padding:10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
     box-shadow:0 -6px 18px rgba(0,0,0,.18); transition:transform .2s}
   .dock.rej{background:#C62828}
+  .dock.cond{background:#A15C00}
+  .dock.cond .v{color:#fff}
   .dock.away{transform:translateY(110%)}
   .dock .k{display:block; font-size:11.5px; color:var(--t-muted)}
   .dock .v{display:block; font-weight:800; font-size:18px; color:var(--t-hi); font-variant-numeric:tabular-nums; line-height:1.2}
@@ -303,6 +309,7 @@ textarea.copybox{width:100%; min-height:220px; border:1px solid var(--line); bor
   .opt-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .opt-row .act{justify-self:end; align-self:end}
   .stamp{font-size:24px; top:60px}
+  .stamp.cond{font-size:13px; top:12px; right:10px; border-width:2px; padding:3px 8px 1px; transform:rotate(-4deg)}
   .cmpseg{min-width:0; width:100%}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none !important} }
@@ -598,18 +605,28 @@ function build(o = {}){
   if ((o.skema || S.skema) === 'flat'){
     const F = FLAT[o.flat || S.flat], p = pin({ ...o, dp:F.dp, m:F.m, split:'manual' });
     const c = simulate({ ...p, m1:p.m });
-    return Object.assign(c, { p, m1:p.m, split:'flat', skema:'flat', flat:F.id, F, autoFail:false, clipped:false, mx:p.m * p.T * 12 / p.N });
+    /* pengecualian skema flat: tenor s.d. 15 tahun boleh dipakai; bila pagar saldo/cadangan tidak terpenuhi statusnya ACC bersyarat, bukan DITOLAK */
+    const status = c.ok ? 'acc' : c.pass1 ? 'syarat' : 'tolak';
+    return Object.assign(c, { p, m1:p.m, split:'flat', skema:'flat', flat:F.id, F, status, autoFail:false, clipped:false, mx:p.m * p.T * 12 / p.N });
   }
   const p = pin(o), split = o.split || S.split, mx = p.m * p.T * 12 / p.N;
   let m1, autoFail = false, clipped = false;
   if (split === 'auto'){ m1 = autoM1(p); if (m1 == null){ m1 = mx; autoFail = true; } }
   else { const want = o.m1 ?? S.m1; m1 = clamp(want, 0, mx); clipped = Math.abs(m1 - want) > 1e-9; }
   const c = simulate({ ...p, m1 });
-  return Object.assign(c, { p, m1, split, skema:'bertahap', autoFail, clipped, mx });
+  return Object.assign(c, { p, m1, split, skema:'bertahap', status:c.ok ? 'acc' : 'tolak', autoFail, clipped, mx });
 }
 /* tenor terpanjang (tahun) yang lolos semua pagar untuk satu opsi flat; tidak bergantung pada harga rumah */
 function maxFlatT(id){ for (let T = BATAS.tMax; T >= BATAS.tMin; T--) if (build({ skema:'flat', flat:id, tenor:T }).ok) return T; return null; }
 const isFlat = () => S.skema === 'flat';
+/* dana yang harus disiapkan Rumany sejak akad agar saldo tidak minus dan cadangan 10% RAB terpenuhi */
+const needDana = c => solve(x => slack(simulate({ ...c.p, m1:c.m1, X:x })), 0, c.H * 4);
+function condText(c){
+  const t = maxFlatT(c.flat), need = needDana(c), batas = t ? `ACC langsung hanya sampai tenor ${t} tahun` : 'tidak ACC langsung di tenor berapa pun';
+  if (S.client) return `<b>ACC BERSYARAT.</b> Opsi ${c.F.nama} ${batas}. Tenor ${c.p.T} tahun adalah pengecualian dan wajib dikonfirmasi Credit Risk sebelum akad.`;
+  const kurang = c.sN < -0.5 ? `Rumany kurang ${rp(-c.sN)} untuk melunasi ${pihak()} di bulan ke-${c.N}` : `Rumany mampu melunasi ${pihak()} di bulan ke-${c.N}, tetapi dana cadangan kurang ${rp(c.cad - c.sN)} dari 10% RAB`;
+  return `<b>ACC BERSYARAT</b> (pengecualian skema flat). Opsi ${c.F.nama} ${batas}. Di tenor ${c.p.T} tahun, ${kurang}. <b>Syarat:</b> Rumany menyiapkan dana ${need == null ? '—' : rp(need)} per unit sejak akad (ikut diputar compounding ${pc(c.p.r)}/bulan), atau ada persetujuan khusus Credit Risk.`;
+}
 
 const ICON = {
   coin:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>',
@@ -634,7 +651,7 @@ function renderControls(c){
   $('skemaHint').textContent = fl ? 'hanya 2 opsi' : 'margin dibagi 2 tahap';
   $('flatSeg').hidden = !fl; $('flatSeg').querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === S.flat));
   $('flatNote').hidden = !fl;
-  $('flatNote').innerHTML = fl ? (mxT ? `Opsi ini lolos analisa Credit Risk sampai tenor <b>${mxT} tahun</b>. Tenor lebih panjang akan DITOLAK.` : 'Dengan asumsi sekarang, opsi ini tidak lolos analisa di tenor berapa pun.') : '';
+  $('flatNote').innerHTML = fl ? (mxT ? `<b>ACC langsung</b> sampai tenor <b>${mxT} tahun</b>. Tenor ${mxT + 1}–15 tahun boleh dipakai sebagai <b>ACC bersyarat</b> (pengecualian skema flat).` : 'Semua tenor opsi ini berstatus ACC bersyarat (pengecualian skema flat).') : '';
   $('splitField').hidden = fl;
   $('dp').disabled = fl; $('dpRp').readOnly = fl;
   $('jenisSeg').querySelectorAll('[data-j]').forEach(b => b.setAttribute('aria-pressed', b.dataset.j === S.jenis));
@@ -652,7 +669,7 @@ function renderControls(c){
   setRange($('tenor'), c.p.T, 3, 15);
   $('tVal').innerHTML = `${c.p.T}<small>tahun · ${c.n} bulan</small>`;
   $('tSeg').innerHTML = (fl ? [3, 4, 5, 10, 15] : [5, 10, 15]).map(t => `<button type="button" data-t="${t}" aria-pressed="${c.p.T === t}">${t} tahun</button>`).join('');
-  $('tNote').innerHTML = `Cicilan pertama <b>${mlab(S.akad, 1)}</b>, sebulan setelah akad. Lunas <b>${mlab(S.akad, c.n)}</b>.` + (fl && mxT ? ` Skema flat ini lolos sampai <b>${mxT} tahun</b>.` : '');
+  $('tNote').innerHTML = `Cicilan pertama <b>${mlab(S.akad, 1)}</b>, sebulan setelah akad. Lunas <b>${mlab(S.akad, c.n)}</b>.` + (fl ? (c.status === 'acc' ? ' Status: <b>ACC langsung</b>.' : ' Status: <b>ACC bersyarat</b> (pengecualian tenor).') : '');
   $('mSeg').innerHTML = [3, 4, 5, 6, 7, 8].map(m => { const on = Math.abs(c.p.m * 100 - m) < 1e-6; return `<button type="button" data-m="${m}" aria-pressed="${on}" class="${!fl && Math.abs(P.margin * 100 - m) < 1e-6 ? 'std' : ''}"${fl && !on ? ' disabled' : ''}>${m}%</button>`; }).join('');
   $('mVal').innerHTML = `${pc(c.p.m)}<small>flat/thn</small>`;
   $('mNote').innerHTML = fl ? `Total margin <b>${rp(c.margin)}</b> selama ${c.p.T} tahun, dibagi rata ke setiap cicilan. Di skema flat margin dikunci oleh opsi yang dipilih.` : `Total margin <b>${rp(c.margin)}</b> selama ${c.p.T} tahun. Pagar Credit Risk: margin dasar 3–8% per tahun. Titik biru = margin standar ${P.nama}.`;
@@ -707,12 +724,13 @@ function renderTicket(c){
     ['Total pembayaran', rp(c.TP)], ['Cicilan pertama', mlab(ym, 1)], c.skema === 'flat' ? ['Skema', 'Flat, cicilan tetap'] : ['Cicilan turun mulai', mlab(ym, c.N + 1)],
     ['Keterlambatan', 'Tanpa denda'], ['Jaminan', 'Tanpa sita'], ['Pelunasan dipercepat', 'Tanpa penalti']
   ].map(([k, v]) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
-  const ok = c.ok, rs = rejReason(c);
-  $('ticket').classList.toggle('rej', !ok); $('stamp').hidden = ok;
+  const st = c.status, ok = st !== 'tolak', rs = rejReason(c);
+  $('ticket').classList.toggle('rej', st === 'tolak');
+  $('stamp').hidden = st === 'acc'; $('stamp').textContent = st === 'syarat' ? 'ACC BERSYARAT' : 'DITOLAK'; $('stamp').classList.toggle('cond', st === 'syarat');
   $('copyBtn').disabled = !ok; $('showTextBtn').disabled = !ok; if (!ok) $('copyBox').hidden = true;
-  $('rejBox').hidden = ok;
-  $('rejBox').innerHTML = ok ? '' : `<b>DITOLAK.</b> Skema ini tidak boleh ditawarkan: ${rs.join('; ')}. ${c.skema === 'flat' ? 'Perpendek tenor, pilih opsi flat lain, atau pakai skema Bertahap.' : S.client ? 'Naikkan DP atau pakai pembagian margin Otomatis.' : 'Naikkan margin 24 bulan pertama, naikkan DP, atau siapkan dana di panel analisa.'}`;
-  $('disclaim').textContent = ok ? 'Simulasi, belum mengikat. Harga dikunci saat akad setelah analisa kelayakan selesai.' : 'Penawaran DITOLAK oleh analisa Credit Risk. Ringkasan WhatsApp dinonaktifkan.';
+  $('rejBox').hidden = st === 'acc'; $('rejBox').classList.toggle('cond', st === 'syarat');
+  $('rejBox').innerHTML = st === 'acc' ? '' : st === 'syarat' ? condText(c) : `<b>DITOLAK.</b> Skema ini tidak boleh ditawarkan: ${rs.join('; ')}. ${c.skema === 'flat' ? 'Perpendek tenor, pilih opsi flat lain, atau pakai skema Bertahap.' : S.client ? 'Naikkan DP atau pakai pembagian margin Otomatis.' : 'Naikkan margin 24 bulan pertama, naikkan DP, atau siapkan dana di panel analisa.'}`;
+  $('disclaim').textContent = st === 'syarat' ? 'ACC bersyarat: penawaran boleh disampaikan, akad hanya setelah syarat Credit Risk dipenuhi.' : ok ? 'Simulasi, belum mengikat. Harga dikunci saat akad setelah analisa kelayakan selesai.' : 'Penawaran DITOLAK oleh analisa Credit Risk. Ringkasan WhatsApp dinonaktifkan.';
 }
 function waText(c){
   const P = PROGRAMS[S.prog], ym = S.akad, L = [];
@@ -728,6 +746,7 @@ function waText(c){
   }
   L.push(`Total pembayaran: ${rp(c.TP)}`, `Lunas: ${mlab(ym, c.n, true)}`, '');
   L.push('Akad murabahah: harga dikunci saat akad, tanpa bunga. Tanpa denda keterlambatan, tanpa sita, tanpa penalti pelunasan dipercepat.');
+  if (c.status === 'syarat') L.push(`_Status: ACC bersyarat (pengecualian tenor skema flat). Final setelah konfirmasi Credit Risk._`);
   L.push('_Simulasi belum mengikat. Final setelah analisa kelayakan & kelengkapan berkas._', '');
   L.push('*Informasi & pengajuan*', 'Rumany · KSPPS Syirkah Kebaikan Indonesia', 'Jl. Kijang No. 34 A, Maricaya, Kota Makassar', 'Telp/WA: 0823 4563 8205 / 0812 9981 6555');
   return L.join('\n');
@@ -758,7 +777,7 @@ function renderCompare(c){
     opts = set.map(v => { const x = build({ m:v / 100 }); return { key:v, on:v === cur, x, k:`Margin ${v}%/thn`, v:`Total ${rpS(x.TP)}` }; });
   }
   $('cmp').innerHTML = opts.map(o => { const x = o.x, ratio = S.fit.gaji > 0 ? x.c1 / S.fit.gaji : null;
-    const act = !x.ok ? '<span class="chip bad">Ditolak</span>' : o.on ? '<span class="chip ok">Dipilih</span>'
+    const act = x.status === 'tolak' ? '<span class="chip bad">Ditolak</span>' : x.status === 'syarat' ? `<span class="chip warn">${o.on ? 'Dipilih · ' : ''}ACC bersyarat</span>` : o.on ? '<span class="chip ok">Dipilih</span>'
       : ratio != null ? `<span class="chip ${ratio > .30 ? 'warn' : 'mute'}">rasio ${pc(ratio, 1)}</span>` : '<span class="chip mute">Pakai</span>';
     return `<button type="button" class="opt-row" data-use="${mode}:${o.key}" aria-pressed="${o.on}">
       <div><div class="k">${o.k}</div><div class="v">${o.v}</div></div>
@@ -831,18 +850,18 @@ function renderFit(c){
 }
 
 function renderFitFlat(F, budget, ratioTxt, card){
-  const cards = [], judge = (x, T) => {
-    if (!x.ok) return { chip:'<span class="chip bad">Ditolak analisa</span>', note:`Skema flat ini hanya lolos sampai tenor ${maxFlatT(x.flat) ?? '—'} tahun.` };
+  const cards = [], judge = x => {
     if (F.dp < x.DPk - 0.5) return { chip:`<span class="chip warn">DP kurang ${rpS(x.DPk - F.dp)}</span>`, note:`Opsi ini butuh DP ${rp(x.DPk)}.` };
-    if (x.c1 <= budget + 0.5) return { chip:'<span class="chip ok">Cocok</span>', note:`Masih ada ruang ${rp(budget - x.c1)}/bln.`, good:true };
-    return { chip:'<span class="chip warn">Cicilan lewat batas</span>', note:`Lebih ${rp(x.c1 - budget)}/bln dari batas.` };
+    if (x.c1 > budget + 0.5) return { chip:'<span class="chip warn">Cicilan lewat batas</span>', note:`Lebih ${rp(x.c1 - budget)}/bln dari batas.` };
+    if (x.status === 'syarat') return { chip:'<span class="chip warn">Cocok · ACC bersyarat</span>', note: S.client ? 'Cicilan masuk batas. Tenor ini pengecualian, wajib konfirmasi Credit Risk.' : `Cicilan masuk batas. Syarat: dana disiapkan ${rpS(needDana(x) ?? 0)} sejak akad.` };
+    return { chip:'<span class="chip ok">Cocok · ACC langsung</span>', note:`Masih ada ruang ${rp(budget - x.c1)}/bln.`, good:true };
   };
   for (const Fo of Object.values(FLAT)){
-    const mx = maxFlatT(Fo.id), tenors = mx ? [...new Set([mx, Math.max(BATAS.tMin, mx - 1)])] : [BATAS.tMin];
-    for (const T of tenors){ const x = build({ flat:Fo.id, tenor:T }), j = judge(x, T);
+    const mx = maxFlatT(Fo.id), tenors = [...new Set([mx ?? BATAS.tMin, 10, 15])];
+    for (const T of tenors){ const x = build({ flat:Fo.id, tenor:T }), j = judge(x);
       cards.push(card({ label:`${Fo.nama} · tenor ${T} tahun`, good:j.good, chip:j.chip, note:j.note,
         rows:[['DP', rp(x.DPk)], ['Cicilan tetap', `${rp(x.c1)}/bln`], ['Total pembayaran', rp(x.TP)], ['Rasio penghasilan', ratioTxt(x.c1)]],
-        btn: x.ok ? `<button class="btn small" type="button" data-ff="${Fo.id}" data-ft="${T}">Pakai</button>` : '' })); }
+        btn: x.status !== 'tolak' ? `<button class="btn small" type="button" data-ff="${Fo.id}" data-ft="${T}">Pakai</button>` : '' })); }
   }
   $('fit').innerHTML = cards.join('');
 }
@@ -855,10 +874,11 @@ function renderInternal(c){
   if (notFocused($('aX'))) $('aX').value = A.X ? nf.format(A.X) : '0';
   $('intSub').textContent = `Rumany membayar ${pihak()} DP ${pc(A.dpD)}, lalu ${pc(A.k)} per bulan dari sisa harga, dan melunasi sisa di bulan ke-${c.N}. Uang DP dan cicilan klien diputar dengan compounding ${pc(A.r)} per bulan sampai sebelum pelunasan (asumsi forecasting sheet MASTER). Saldo kas tidak boleh minus di bulan mana pun, dan setelah pelunasan di bulan ke-${c.N} saldo minimal 10% dari nilai RAB (${rp(c.cad)}) sebagai dana cadangan bila cicilan klien terlambat.`;
   $('pagar').innerHTML = [[c.pass1, `Pagar 1: margin dasar ${pc(c.p.m)} per tahun`, 'batas 3–8%'], [c.passS, `Pagar 2: saldo terendah ${rp(c.minS)} (bulan ke-${c.minB})`, 'tidak boleh minus'], [c.passC, `Pagar 3: dana cadangan bulan ke-${c.N} ${rp(c.sN)}`, `minimal 10% RAB = ${rp(c.cad)}`]]
-    .map(([b, t, s]) => `<div><i class="${b ? 'ok' : 'no'}">${b ? '✓' : '✕'}</i><span>${t} <span class="note">(${s})</span></span><em class="${b ? 'ok' : 'no'}">${b ? 'Lolos' : 'DITOLAK'}</em></div>`).join('');
+    .map(([b, t, s]) => { const k = b ? 'ok' : c.status === 'syarat' ? 'warn' : 'no'; return `<div><i class="${k}">${b ? '✓' : c.status === 'syarat' ? '!' : '✕'}</i><span>${t} <span class="note">(${s})</span></span><em class="${k}">${b ? 'Lolos' : c.status === 'syarat' ? 'Pengecualian' : 'DITOLAK'}</em></div>`; }).join('')
+    + (c.status === 'syarat' ? `<div><i class="warn">!</i><span>Syarat ACC bersyarat: dana disiapkan ${rp(needDana(c) ?? 0)} per unit sejak akad, atau persetujuan khusus Credit Risk</span><em class="warn">Wajib</em></div>` : '');
   const sN = c.rows[c.N].saldo, noR = A.r > 0 ? simulate({ ...c.p, m1:c.m1, r:0 }) : null;
   $('tiles').innerHTML = `
-    <div class="tile ${c.ok ? 'ok' : 'bad'}"><span class="k">Keputusan</span><span class="v">${c.ok ? 'LOLOS' : 'DITOLAK'}</span><span class="s">${c.ok ? 'saldo tidak pernah minus, cadangan cukup' : !c.passS ? `minus mulai bulan ke-${c.firstNeg}, selama ${c.negMonths} bulan` : !c.passC ? `cadangan bulan ke-${c.N} kurang ${rpS(c.cad - c.sN)}` : 'margin di luar pagar'}</span></div>
+    <div class="tile ${c.status === 'acc' ? 'ok' : c.status === 'syarat' ? 'warn' : 'bad'}"><span class="k">Keputusan</span><span class="v">${c.status === 'acc' ? 'LOLOS' : c.status === 'syarat' ? 'ACC BERSYARAT' : 'DITOLAK'}</span><span class="s">${c.ok ? 'saldo tidak pernah minus, cadangan cukup' : c.status === 'syarat' ? `pengecualian flat · dana disiapkan ${rpS(needDana(c) ?? 0)}` : !c.passS ? `minus mulai bulan ke-${c.firstNeg}, selama ${c.negMonths} bulan` : !c.passC ? `cadangan bulan ke-${c.N} kurang ${rpS(c.cad - c.sN)}` : 'margin di luar pagar'}</span></div>
     <div class="tile ${c.passC ? 'ok' : 'bad'}"><span class="k">Dana cadangan bulan ke-${c.N}</span><span class="v">${rpS(c.sN)}</span><span class="s">minimal 10% RAB ${rpS(c.cad)} · dana sebelum pelunasan ${rpS(c.avail)}</span></div>
     <div class="tile ${c.minS < -0.5 ? 'bad' : ''}"><span class="k">Saldo terendah</span><span class="v">${rpS(c.minS)}</span><span class="s">bulan ke-${c.minB}${noR ? ` · tanpa compounding ${rpS(noR.minS)}` : ''}</span></div>
     <div class="tile"><span class="k">Selisih kotor</span><span class="v">${rpS(c.TP - c.totDev)}</span><span class="s">piutang ${rpS(c.TP)} − ke ${pk} ${rpS(c.totDev)}, sebelum biaya</span></div>`;
@@ -888,11 +908,11 @@ function renderInternal(c){
 function renderFlatSim(c){
   const mxT = maxFlatT(c.flat);
   $('simTtl').textContent = `Simulasi tenor · ${c.F.nama}`;
-  $('simSub').textContent = mxT ? `Skema flat ini lolos semua pagar sampai tenor ${mxT} tahun. Kolom dana menunjukkan dana yang perlu disiapkan sejak akad agar tenor yang lebih panjang ikut lolos.` : 'Dengan asumsi sekarang, skema flat ini tidak lolos di tenor berapa pun tanpa dana tambahan.';
+  $('simSub').textContent = mxT ? `ACC langsung sampai tenor ${mxT} tahun. Tenor ${mxT + 1}–15 tahun berstatus ACC bersyarat (pengecualian skema flat): syaratnya dana disiapkan sejak akad sebesar kolom "Dana perlu disiapkan".` : 'Semua tenor berstatus ACC bersyarat: syaratnya dana disiapkan sejak akad sebesar kolom "Dana perlu disiapkan".';
   const rows = [];
   for (let T = BATAS.tMin; T <= BATAS.tMax; T++){
     const x = build({ tenor:T }), need = solve(z => slack(simulate({ ...x.p, m1:x.m1, X:z })), 0, x.H * 4), cur = T === c.p.T;
-    rows.push(`<tr class="${cur ? 'cur' : ''}"><td>${T} tahun</td><td>${rp(x.c1)}</td><td>${rp(x.TP)}</td><td class="${x.minS < -0.5 ? 'neg' : ''}">${rpS(x.minS)}</td><td class="${x.passC ? '' : 'neg'}">${rpS(x.sN)}</td><td>${need == null ? '—' : need < 0.5 ? 'Rp 0' : rpS(need)}</td><td><span class="chip ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'Lolos' : 'Ditolak'}</span></td><td>${cur ? 'Dipakai' : `<button class="btn small" type="button" data-st="${T}">Pakai</button>`}</td></tr>`);
+    rows.push(`<tr class="${cur ? 'cur' : ''}"><td>${T} tahun</td><td>${rp(x.c1)}</td><td>${rp(x.TP)}</td><td class="${x.minS < -0.5 ? 'neg' : ''}">${rpS(x.minS)}</td><td class="${x.passC ? '' : 'neg'}">${rpS(x.sN)}</td><td>${need == null ? '—' : need < 0.5 ? 'Rp 0' : rpS(need)}</td><td><span class="chip ${x.ok ? 'ok' : 'warn'}">${x.ok ? 'ACC langsung' : 'ACC bersyarat'}</span></td><td>${cur ? 'Dipakai' : `<button class="btn small" type="button" data-st="${T}">Pakai</button>`}</td></tr>`);
   }
   $('simt').innerHTML = `<thead><tr><th>Tenor</th><th>Cicilan tetap</th><th>Total pembayaran</th><th>Saldo terendah</th><th>Cadangan bln ${c.N}</th><th>Dana perlu disiapkan</th><th>Status</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
 }
@@ -950,18 +970,18 @@ function render(){
   const P = PROGRAMS[S.prog];
   const fl = c.skema === 'flat', mxT = fl ? maxFlatT(S.flat) : null;
   $('fenceTxt').innerHTML = fl
-    ? `<span><b>Skema Flat</b></span><span>Hanya 2 opsi: <b>DP 15% · margin 8%</b> atau <b>DP 25% · margin 5%</b></span><span>Tenor <b>maks. ${mxT ?? '—'} tahun</b> agar lolos</span>${S.client ? '<span>Wajib lolos <b>analisa Credit Risk</b></span>' : '<span>Saldo kas minus = <b>DITOLAK</b></span><span>Cadangan bulan ke-24 <b>≥ 10% RAB</b></span>'}<span><b>Tanpa denda · tanpa sita · tanpa penalti</b></span>`
+    ? `<span><b>Skema Flat</b></span><span>Hanya 2 opsi: <b>DP 15% · margin 8%</b> atau <b>DP 25% · margin 5%</b></span><span>Tenor <b>s.d. 15 tahun</b> · ACC langsung <b>≤ ${mxT ?? '—'} th</b>, di atasnya <b>ACC bersyarat</b></span>${S.client ? '<span>Wajib lolos <b>analisa Credit Risk</b></span>' : '<span>Saldo kas minus = <b>DITOLAK</b></span><span>Cadangan bulan ke-24 <b>≥ 10% RAB</b></span>'}<span><b>Tanpa denda · tanpa sita · tanpa penalti</b></span>`
     : `<span><b>${P.nama}</b></span><span>DP <b>min. ${S.split === 'manual' ? '15% (atur sendiri)' : '25%'}</b></span><span>Margin dasar <b>3–8%/thn</b> flat</span><span>Tenor <b>maks. 15 tahun</b></span>${S.client ? '<span>Wajib lolos <b>analisa Credit Risk</b></span>' : '<span>Saldo kas minus = <b>DITOLAK</b></span><span>Cadangan bulan ke-24 <b>≥ 10% RAB</b></span>'}<span><b>Tanpa denda · tanpa sita · tanpa penalti</b></span>`;
-  $('dock').className = 'dock' + (c.ok ? '' : ' rej') + ($('dock').classList.contains('away') ? ' away' : '');
+  $('dock').className = 'dock' + (c.status === 'tolak' ? ' rej' : c.status === 'syarat' ? ' cond' : '') + ($('dock').classList.contains('away') ? ' away' : '');
   $('dock').innerHTML = fl
-    ? (c.ok ? `<span><span class="k">Cicilan tetap per bulan</span><span class="v">${rp(c.c1)}</span></span><span class="r">${c.n} bulan<span>DP ${pc(c.p.dpK, 0)} · margin ${pc(c.p.m)}</span></span>`
+    ? (c.status !== 'tolak' ? `<span><span class="k">${c.status === 'syarat' ? 'ACC bersyarat · cicilan tetap' : 'Cicilan tetap per bulan'}</span><span class="v">${rp(c.c1)}</span></span><span class="r">${c.n} bulan<span>DP ${pc(c.p.dpK, 0)} · margin ${pc(c.p.m)}</span></span>`
             : `<span><span class="k">Skema ini</span><span class="v">DITOLAK</span></span><span class="r">Tenor maks. ${mxT ?? '—'} tahun<span>perpendek tenor / ganti opsi</span></span>`)
     : c.ok
     ? `<span><span class="k">Cicilan ${c.N} bulan pertama</span><span class="v">${rp(c.c1)}</span></span><span class="r">lalu ${rpS(c.c2)}/bln<span>DP ${pc(c.p.dpK, 0)} · ${c.p.T} tahun</span></span>`
     : `<span><span class="k">Skema ini</span><span class="v">DITOLAK</span></span><span class="r">${S.client ? `Cicilan ${c.N} bln min. ${rpS(minC1(c))}` : !c.passS ? `Saldo minus bulan ke-${c.firstNeg}` : `Cadangan bln ${c.N} kurang ${rpS(c.cad - c.sN)}`}<span>ubah DP / tenor / margin</span></span>`;
   renderRail(); renderControls(c); renderTicket(c); renderCompare(c); renderTimeline(c); renderFit(c);
   if (!S.client) renderInternal(c);
-  $('copyBox').value = c.ok ? waText(c) : '';
+  $('copyBox').value = c.status !== 'tolak' ? waText(c) : '';
 }
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800); }
 
@@ -1029,7 +1049,7 @@ $('simt').addEventListener('click', e => { const t = e.target.closest('[data-st]
 $('chart').addEventListener('pointermove', chartHover); $('chart').addEventListener('pointerdown', chartHover); $('chart').addEventListener('pointerleave', chartLeave);
 $('dock').addEventListener('click', () => $('ticket').scrollIntoView({ behavior:'smooth', block:'start' }));
 try { new IntersectionObserver(es => es.forEach(en => $('dock').classList.toggle('away', en.isIntersecting)), { threshold:.35 }).observe($('ticket')); } catch(e){}
-$('copyBtn').addEventListener('click', () => { if (!lastC || !lastC.ok) return; const txt = waText(lastC);
+$('copyBtn').addEventListener('click', () => { if (!lastC || lastC.status === 'tolak') return; const txt = waText(lastC);
   const fallback = () => { const box = $('copyBox'); box.hidden = false; box.value = txt; box.focus(); box.select(); toast('Teks dipilih, salin manual'); };
   try { navigator.clipboard.writeText(txt).then(() => toast('Ringkasan disalin, tinggal tempel di WhatsApp'), fallback); } catch(e){ fallback(); } });
 $('showTextBtn').addEventListener('click', () => { const box = $('copyBox'); box.hidden = !box.hidden; $('showTextBtn').textContent = box.hidden ? 'Lihat teks' : 'Tutup teks'; });
