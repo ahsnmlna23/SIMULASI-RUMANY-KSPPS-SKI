@@ -9,7 +9,7 @@ Satu file `index.html`, tanpa server dan tanpa instalasi. Logo KSPPS dan Rumany 
 - Cicilan 24 bulan pertama dan cicilan setelahnya (pembagian margin mengikuti skema sheet MASTER)
 - Bandingkan DP/tenor/margin, jadwal pembayaran, cocokkan dengan kemampuan klien
 - Skema yang tidak lolos analisa Credit Risk diberi cap **DITOLAK**, dan tombol salin WhatsApp dimatikan
-- Skema flat (DP 15% margin 8% / DP 25% margin 5%) boleh sampai tenor 15 tahun; tenor di atas batas ACC langsung diberi cap **ACC BERSYARAT** dan wajib dikonfirmasi Credit Risk sebelum akad
+- Skema flat (DP 15% margin 8% / DP 25% margin pilihan 5–8%) boleh sampai tenor 15 tahun; tenor di atas batas ACC langsung diberi cap **ACC BERSYARAT** dan wajib dikonfirmasi Credit Risk sebelum akad
 
 ## Cara upload ke GitHub Pages
 1. Buat repository baru di GitHub, misalnya `simulasi-rumany`.
